@@ -8,16 +8,16 @@ class PagesController < ApplicationController
   end
 
   def index
+    active_developer_users = ConcernTicketUser
+      .includes(:user)
+      .where(task: "developer", status: "active")
+      .group_by(&:concern_ticket_id)
+
     @concern_tickets = ConcernTicket.includes(:concern_types, concern_ticket_details: :concern_for).map do |ct|
-      eligible_users = ConcernTicketUser.where(
-        concern_ticket_id: ct.id,
-        task: "developer",
-        status: "active"
-      ).map do |ctu|
-        user = User.find_by(id: ctu.user_id)
+      eligible_users = active_developer_users.fetch(ct.id, []).map do |ctu|
         {
           id: ctu.user_id,
-          first_name: user&.first_name || "Unknown"
+          first_name: ctu.user&.first_name || "Unknown"
         }
       end
 
@@ -34,11 +34,11 @@ class PagesController < ApplicationController
         eligible_users: eligible_users
       )
     end
-    @ctd = ConcernTicketDetail.all
-    @open_tickets = @ctd.select { |ticket| ticket.status == "open" }
-    @progress_tickets = @ctd.select { |ticket| ticket.status == "processing" }
-    @forverification_tickets = @ctd.select { |ticket| ticket.status == "verification" }
-    @closed_tickets = @ctd.select { |ticket| ticket.status == "closed" }
+    @concern_ticket_counts_by_status = ConcernTicketDetail.group(:status).count
+    @open_tickets = @concern_ticket_counts_by_status.fetch("open", 0)
+    @progress_tickets = @concern_ticket_counts_by_status.fetch("processing", 0)
+    @forverification_tickets = @concern_ticket_counts_by_status.fetch("verification", 0)
+    @closed_tickets = @concern_ticket_counts_by_status.fetch("closed", 0)
     if current_user.is_mis?
       @today_open_concern_tickets = ConcernTicketDetail
         .includes(:concern_ticket, :concern_type, :concern_for, :requested_user, :branch)
@@ -46,7 +46,9 @@ class PagesController < ApplicationController
         .order(created_at: :desc)
     end
 
-    all_concern_types = ConcernType.all.map { |ct| { id: ct.id, name: ct.name, concern_id: ct.concern_id } }
+    all_concern_types = ConcernType.pluck(:id, :name, :concern_id).map do |id, name, concern_id|
+      { id: id, name: name, concern_id: concern_id }
+    end
 
     @payload = {
       token: current_user.generate_jwt,
@@ -59,7 +61,11 @@ class PagesController < ApplicationController
       xKoinsAppAuthSecret: ENV['KOINS_APP_AUTH_SECRET'],
       concernTickets: @concern_tickets,
       concernTypes: all_concern_types,
-      concernTicketCounts: ConcernTicketDetail.all.group_by(&:concern_type_id).map { |ct_id, ct_details| [ConcernType.find_by(id: ct_id)&.name, ct_details.count] }
+      concernTicketCounts: ConcernTicketDetail
+        .left_joins(:concern_type)
+        .group("concern_types.name")
+        .count
+        .map { |name, count| [name, count] }
     }
 
     @subheader_items = [
@@ -86,41 +92,40 @@ class PagesController < ApplicationController
       end
     end
 
-    SystemTicketDesc.all.each do |x|
-      if x.status!='done'
-        if x.status!='done (auto-closed)'
-          if x.data["category"]=='high'
-            then @openhigh.push(x)
-          elsif x.data["category"]=='medium'
-            then @openmed.push(x)
-          elsif x.data["category"]=='low'
-            then @openlow.push(x)
-          end
-          if DateTime.current.to_date==x.target_date
-            then @duetoday.push(x)
-          elsif DateTime.current.to_date<x.target_date
-            then @upcoming.push(x)
-          elsif DateTime.current.to_date>x.target_date
-            then @overdue.push(x)
-          end
-        end
+    SystemTicketDesc.where.not(status: ["done", "done (auto-closed)"]).find_each do |x|
+      if x.data["category"]=='high'
+        then @openhigh.push(x)
+      elsif x.data["category"]=='medium'
+        then @openmed.push(x)
+      elsif x.data["category"]=='low'
+        then @openlow.push(x)
       end
-        
-        if x.status=='done'||x.status=='done (auto-closed)'
-          if x.data["save_details"].last["date"].to_date<=x.target_date
-            then @ontime.push(x)
-          elsif x.data["save_details"].last["date"].to_date>x.target_date
-            then @late.push(x)
-          end
-          if x.data["save_details"].last["date"].to_date==DateTime.current.to_date then @today.push(x)
-          end
-        end
+      if DateTime.current.to_date==x.target_date
+        then @duetoday.push(x)
+      elsif DateTime.current.to_date<x.target_date
+        then @upcoming.push(x)
+      elsif DateTime.current.to_date>x.target_date
+        then @overdue.push(x)
+      end
+    end
+
+    SystemTicketDesc.where(status: ["done", "done (auto-closed)"]).find_each do |x|
+      last_saved_date = x.data["save_details"]&.last&.dig("date")
+      next if last_saved_date.blank?
+
+      completed_date = last_saved_date.to_date
+      if completed_date <= x.target_date
+        @ontime.push(x)
+      else
+        @late.push(x)
+      end
+      @today.push(x) if completed_date == DateTime.current.to_date
     end
 
     developers = []
     dev_grp = []
 
-    SystemTicketsUser.all.each do |x|
+    SystemTicketsUser.where("(role = 'Developer' AND status = 'active') OR (role = 'Admin' AND status = 'admin')").find_each do |x|
       if x.role=="Developer" && x.status=="active" then developers.push(x)
       end
       if x.role=="Admin" && x.status=="admin" then developers.push(x)
@@ -146,12 +151,15 @@ class PagesController < ApplicationController
     @chart_data=[]
 
     dev_grp.each do |x|
-      @labels.push(["#{User.find(x[0].user_id).last_name}"])
+      @labels.push(["#{User.find_by(id: x[0].user_id)&.last_name || 'Unknown'}"])
     end
 
     @tix_list=[]
 
-    SystemTicket.all.each do |x|
+    all_system_tickets = SystemTicket.all.to_a
+    computer_system_names = ComputerSystem.pluck(:id, :name).to_h
+
+    all_system_tickets.each do |x|
       temp=[]
       temp2=[]
       temp3=[]
@@ -188,8 +196,8 @@ class PagesController < ApplicationController
           end
           temp=[]
       end
-      if ComputerSystem.where(id:x.computer_system_id).exists?
-        then @tix_list.push([ComputerSystem.find(x.computer_system_id).name,temp2])
+      if (computer_name = computer_system_names[x.computer_system_id])
+        then @tix_list.push([computer_name,temp2])
       end
     end
 

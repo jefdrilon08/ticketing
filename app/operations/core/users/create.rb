@@ -25,7 +25,8 @@ module Core
           identification_number:  @identification_number,
           password:               @password,
           password_confirmation:  @password_confirmation,
-          incentivized_date:      @incentivized_date
+          incentivized_date:      @incentivized_date,
+          is_verified:            true
         )
 
         @user.save!

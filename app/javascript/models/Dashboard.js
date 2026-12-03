@@ -4,6 +4,7 @@ import * as bootstrap from "bootstrap";
 import Chart from 'chart.js/auto';
 
 let chartInstances = {};
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
 function createPieChart(concernTicket, concernTypes) {
   const concernTicketDetails = concernTicket.concern_ticket_details || [];
@@ -299,11 +300,11 @@ function createTicketTotalLineChart(concernTicket, period, today) {
     }
 
     if (bucket) {
-      if (period === 'yearly' && !Object.hasOwn(ticketsByDate, bucket)) {
+      if (period === 'yearly' && !hasOwn(ticketsByDate, bucket)) {
         ticketsByDate[bucket] = 0;
         dates.push(bucket);
       }
-      if (Object.hasOwn(ticketsByDate, bucket)) ticketsByDate[bucket]++;
+      if (hasOwn(ticketsByDate, bucket)) ticketsByDate[bucket]++;
     }
   });
 
