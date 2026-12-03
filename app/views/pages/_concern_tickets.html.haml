@@ -7,7 +7,7 @@
             TOTAL CONCERN TICKETS
           %hr{:style=>"color:white"}
           %h1
-            #{ConcernTicketDetail.count}
+            #{@concern_ticket_counts_by_status.values.sum}
 
   .col{:style=>"padding:20px"}
     %div
@@ -17,7 +17,7 @@
         %hr{:style=>"color:white"}
         %center
           %h1{:style=>"color:white"}
-            #{@open_tickets.count}
+            #{@open_tickets}
 
   .col{:style=>"padding:20px"}
     %div
@@ -27,7 +27,7 @@
         %hr{:style=>"color:white"}
         %center
           %h1{:style=>"color:white"}
-            #{@progress_tickets.count}
+            #{@progress_tickets}
 
   .col{:style=>"padding:20px"}
     %div
@@ -37,7 +37,7 @@
         %hr{:style=>"color:white"}
         %center
           %h1{:style=>"color:white"}
-            #{@forverification_tickets.count}
+            #{@forverification_tickets}
 
   .col{:style=>"padding:20px"}
     %div
@@ -47,7 +47,7 @@
         %hr{:style=>"color:white"}
         %center
           %h1{:style=>"color:white"}
-            #{@closed_tickets.count}
+            #{@closed_tickets}
 -# %hr{:style=>"height:10px;color:white"}
 
 .d-flex.flex-wrap.align-items-end.gap-3.mb-3
